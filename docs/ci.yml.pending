@@ -1,0 +1,16 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --all-targets
+
+# NOTE: this file is NOT live CI yet. The GitHub token used for the first
+# push lacks the `workflow` scope, so pushing .github/workflows/ci.yml is
+# rejected. Restore it later via `gh auth refresh -s workflow` (needs the
+# boss's browser) or the GitHub web UI, same as BannerChart.
