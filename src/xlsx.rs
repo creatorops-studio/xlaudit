@@ -261,7 +261,10 @@ impl<'a> EvReader<'a> {
             let attr = attr.map_err(|e| format!("bad XML attribute: {e}"))?;
             let key = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
             let value = attr
-                .unescape_value()
+                // quick-xml 0.41: unescape_value() is deprecated; normalized_value()
+                // is the spec-correct replacement (XML 1.0 attribute-value
+                // normalization: \t \r \n -> space, plus entity unescaping).
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .map_err(|e| format!("bad XML attribute value: {e}"))?
                 .into_owned();
             out.push((key, value));
@@ -299,13 +302,53 @@ impl<'a> EvReader<'a> {
                     return Ok(Some(Ev::End(name)));
                 }
                 Event::Text(e) => {
-                    let text = e
-                        .unescape()
+                    // quick-xml 0.41: BytesText::unescape() was removed, and
+                    // xml10_content() does NOT unescape entities (it only
+                    // decodes + normalizes EOLs) — using it left formulas
+                    // like '&apos;P&amp;L&apos;!D8' un-unescaped, so the
+                    // sheet 'P&L' was misread as missing sheet 'PL'.
+                    // Faithful port of 0.36 unescape(): decode, then unescape.
+                    let decoded = e
+                        .decode()
+                        .map_err(|e| format!("bad XML text: {e}"))?;
+                    let text = quick_xml::escape::unescape(&decoded)
                         .map_err(|e| format!("bad XML text: {e}"))?
                         .into_owned();
                     if text.is_empty() {
                         continue;
                     }
+                    return Ok(Some(Ev::Text(text)));
+                }
+                Event::GeneralRef(r) => {
+                    // quick-xml 0.41 splits text at entity references into
+                    // separate GeneralRef events (0.36 delivered the whole
+                    // raw text in one Text event and unescape() resolved
+                    // them). Resolve each ref back to its character so
+                    // text like '&apos;P&amp;L&apos;!D8' survives intact —
+                    // dropping these events turned the sheet 'P&L' into a
+                    // phantom missing sheet 'PL'.
+                    let text = match r
+                        .resolve_char_ref()
+                        .map_err(|e| format!("bad XML character reference: {e}"))?
+                    {
+                        Some(ch) => ch.to_string(),
+                        None => match r
+                            .decode()
+                            .map_err(|e| format!("bad XML entity reference: {e}"))?
+                            .as_ref()
+                        {
+                            "lt" => "<".to_string(),
+                            "gt" => ">".to_string(),
+                            "amp" => "&".to_string(),
+                            "apos" => "'".to_string(),
+                            "quot" => "\"".to_string(),
+                            other => {
+                                return Err(format!(
+                                    "unknown XML entity '&{other};'"
+                                ))
+                            }
+                        },
+                    };
                     return Ok(Some(Ev::Text(text)));
                 }
                 Event::Eof => return Ok(None),
