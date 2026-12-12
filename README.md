@@ -91,7 +91,7 @@ Example agent flow: `list_sheets` → `audit_workbook` (one JSON report, 149 tok
 | | xlaudit | Hand-checking with an agent | IronCalc / CellRune | Excel Formula Auditing |
 |---|---|---|---|---|
 | Offline | ✅ | ✅ | ✅ | ✅ |
-| Single static binary | ✅ (1.7 MB, measured below) | ❌ needs Python + openpyxl | ❌ library, not a CLI | ❌ |
+| Single static binary | ✅ (1.9 MB, measured below) | ❌ needs Python + openpyxl | ❌ library, not a CLI | ❌ |
 | MCP server for AI agents | ✅ | ❌ | ❌ | ❌ |
 | Machine-readable audit report | ✅ | ❌ (prose, easy to miss) | ❌ (engine, not auditor) | ❌ (human UI) |
 | Token cost to audit a 1,500-formula model | 149 tokens (report + command, measured) | 18,144 tokens (full text dump, measured) | N/A | N/A |
@@ -109,7 +109,7 @@ Measured on this machine with `xlaudit bench` (Linux x86_64, release build, 6 De
 | `dirty-model.xlsx` | 69 | 35 | ~2.6 | ~0.25 | ~3.9 MB | 506 tok | 653 tok | **0.8×** |
 | `large-model.xlsx` | 2,004 | 1,500 | 4.1–8.1 | 7.3–9.1 | ~5.1 MB | 18,144 tok | 149 tok | **121.8×** |
 
-Binary: 1,745,240 B (release, stripped, `lto = "fat"`, `codegen-units = 1`).
+Binary: 1,946,048 B (release, stripped, `lto = "fat"`, `codegen-units = 1`; re-measured 12 Dec 2026 for the 742d285 build).
 
 The honest reading: **the saving scales with workbook size**. On a 1,500-formula model the audit report is 121.8× cheaper than reading the whole sheet — that is the number in the hook, measured on `large-model.xlsx`. On a tiny 56-cell model it is 1.7×. On the tiny dirty sample the report (653 tokens, every finding spelled out) is actually *bigger* than the dump (506 tokens) — 0.8×, stated here instead of hidden. If your workbook is small, just read it; xlaudit earns its keep on real models.
 
