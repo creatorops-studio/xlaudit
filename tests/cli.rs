@@ -901,3 +901,35 @@ fn broken_pipe_exits_zero() {
     assert!(status.success(), "exit status: {status}");
     let _ = std::fs::remove_file(&p);
 }
+
+#[test]
+fn recalc_respects_rounding_direction_optional_arguments_and_invalid_lengths() {
+    let p = tmp("rounding-and-text");
+    build_xlsx(
+        &p,
+        &[sheet(
+            "Model",
+            vec![
+                cell("A1", Some("ROUNDUP(-3.14,1)"), Some("-3.2")),
+                cell("A2", Some("ROUNDDOWN(-3.14,1)"), Some("-3.1")),
+                cell("A3", Some("ROUNDUP(-123,-1)"), Some("-130")),
+                cell("A4", Some("ROUNDDOWN(-123,-1)"), Some("-120")),
+                cell("A5", Some("LOG(1000)"), Some("3")),
+                cell("A6", Some("LOG(8,2)"), Some("3")),
+                cell("A7", Some(r#"LEN(LEFT("Hà Nội"))"#), Some("1")),
+                cell("A8", Some(r#"LEN(RIGHT("Hà Nội"))"#), Some("1")),
+                cell("A9", Some(r#"LEN(LEFT("ABC",0))"#), Some("0")),
+                err_cell("A10", Some(r#"RIGHT("ABC",-1)"#), Some("#VALUE!")),
+                err_cell("A11", Some(r#"MID("ABC",0,2)"#), Some("#VALUE!")),
+                err_cell("A12", Some(r#"MID("ABC",1,-2)"#), Some("#VALUE!")),
+                err_cell("A13", Some("LEFT(1/0)"), Some("#DIV/0!")),
+            ],
+        )],
+        &[],
+    );
+    let (code, out, err) = run(&["recalc", p.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "stdout: {out} stderr: {err}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["summary"]["ok"], 13, "{out}");
+    let _ = std::fs::remove_file(p);
+}

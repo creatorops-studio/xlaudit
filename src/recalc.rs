@@ -711,16 +711,20 @@ impl<'a> Evaluator<'a> {
     }
 
     fn eval_binary_func(&mut self, name: &str, args: &[Expr], sheet_idx: usize) -> Eval {
-        let want = match name {
-            "ROUND" | "ROUNDUP" | "ROUNDDOWN" | "MOD" | "POWER" | "LOG" => 2,
-            "LEFT" | "RIGHT" => 2,
-            "MID" => 3,
-            _ => 2,
+        // Excel permits omitted base (LOG) or character count (LEFT/RIGHT).
+        // Distinguish omission from an explicit zero or an invalid argument.
+        let valid_arity = match name {
+            "LOG" | "LEFT" | "RIGHT" => (1..=2).contains(&args.len()),
+            "MID" => args.len() == 3,
+            _ => args.len() == 2,
         };
-        if args.len() != want {
+        if !valid_arity {
             return Eval::Value(Val::Err("#VALUE!".to_string()));
         }
+        let default_arg = Expr::Num(if name == "LOG" { 10.0 } else { 1.0 });
+        let second = args.get(1).unwrap_or(&default_arg);
         let first = match self.eval(&args[0], sheet_idx) {
+            Eval::Value(Val::Err(e)) => return Eval::Value(Val::Err(e)),
             Eval::Value(v) => v,
             other => return other,
         };
@@ -730,7 +734,7 @@ impl<'a> Evaluator<'a> {
                     Ok(n) => n,
                     Err(e) => return Eval::Value(Val::Err(e)),
                 };
-                let b = match self.eval(&args[1], sheet_idx) {
+                let b = match self.eval(second, sheet_idx) {
                     Eval::Value(v) => match v.to_number() {
                         Ok(n) => n,
                         Err(e) => return Eval::Value(Val::Err(e)),
@@ -738,20 +742,11 @@ impl<'a> Evaluator<'a> {
                     other => return other,
                 };
                 let r = match name {
-                    "ROUND" => {
-                        let digits = b as i32;
-                        let m = 10f64.powi(digits);
-                        (a * m).round() / m
-                    }
-                    "ROUNDUP" => {
-                        let digits = b as i32;
-                        let m = 10f64.powi(digits);
-                        (a * m).ceil() / m
-                    }
-                    "ROUNDDOWN" => {
-                        let digits = b as i32;
-                        let m = 10f64.powi(digits);
-                        (a * m).floor() / m
+                    "ROUND" | "ROUNDUP" | "ROUNDDOWN" => {
+                        let Some(n) = decimal_round(a, b as i32, name) else {
+                            return Eval::Value(Val::Err("#NUM!".to_string()));
+                        };
+                        n
                     }
                     "MOD" => {
                         if b == 0.0 {
@@ -775,9 +770,10 @@ impl<'a> Evaluator<'a> {
             }
             "LEFT" | "RIGHT" => {
                 let s = first.to_text();
-                let n = match self.eval(&args[1], sheet_idx) {
+                let n = match self.eval(second, sheet_idx) {
                     Eval::Value(v) => match v.to_number() {
-                        Ok(n) => n.max(0.0) as usize,
+                        Ok(n) if n >= 0.0 => n as usize,
+                        Ok(_) => return Eval::Value(Val::Err("#VALUE!".to_string())),
                         Err(e) => return Eval::Value(Val::Err(e)),
                     },
                     other => return other,
@@ -800,16 +796,18 @@ impl<'a> Evaluator<'a> {
             }
             "MID" => {
                 let s = first.to_text();
-                let start = match self.eval(&args[1], sheet_idx) {
+                let start = match self.eval(second, sheet_idx) {
                     Eval::Value(v) => match v.to_number() {
-                        Ok(n) => (n as i64).max(1) as usize,
+                        Ok(n) if n >= 1.0 => n as usize,
+                        Ok(_) => return Eval::Value(Val::Err("#VALUE!".to_string())),
                         Err(e) => return Eval::Value(Val::Err(e)),
                     },
                     other => return other,
                 };
                 let len = match self.eval(&args[2], sheet_idx) {
                     Eval::Value(v) => match v.to_number() {
-                        Ok(n) => n.max(0.0) as usize,
+                        Ok(n) if n >= 0.0 => n as usize,
+                        Ok(_) => return Eval::Value(Val::Err("#VALUE!".to_string())),
                         Err(e) => return Eval::Value(Val::Err(e)),
                     },
                     other => return other,
@@ -1047,8 +1045,55 @@ pub fn run_recalc(wb: &Workbook, file_label: &str, tolerance: f64) -> RecalcRepo
     }
 }
 
+// Shift the shortest round-trippable base-10 representation, not a
+// binary product. For instance 0.14 * 100 can exceed 14 by one ULP.
+fn decimal_round(value: f64, digits: i32, mode: &str) -> Option<f64> {
+    if !value.is_finite() {
+        return None;
+    }
+    if value == 0.0 {
+        return Some(value);
+    }
+    let decimal = format!("{:e}", value.abs());
+    let (mantissa, exp) = decimal.split_once('e')?;
+    let coeff = mantissa.replace('.', "");
+    let shift = i64::from(digits) + exp.parse::<i64>().ok()? + 1 - coeff.len() as i64;
+    if shift >= 0 {
+        return Some(value);
+    }
+    let units = coeff.parse::<u64>().ok()?;
+    // Finite f64 shortest coefficients have at most 17 decimal digits.
+    let divisor = 10u64.pow((-shift).min(18) as u32);
+    let remainder = units % divisor;
+    let up = match mode {
+        "ROUNDUP" => remainder != 0,
+        "ROUNDDOWN" => false,
+        "ROUND" => remainder * 2 >= divisor,
+        _ => return None,
+    };
+    let rounded = units / divisor + u64::from(up);
+    if rounded == 0 {
+        return Some(0.0);
+    }
+    let answer = format!("{rounded}e{}", -i64::from(digits))
+        .parse::<f64>()
+        .ok()?;
+    answer.is_finite().then_some(answer.copysign(value))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn decimal_boundaries_and_extremes() {
+        assert_eq!(decimal_round(0.14, 2, "ROUNDUP"), Some(0.14));
+        assert_eq!(decimal_round(-0.29, 2, "ROUNDDOWN"), Some(-0.29));
+        assert_eq!(decimal_round(-1.005, 2, "ROUND"), Some(-1.01));
+        assert_eq!(decimal_round(0.1399999999, 2, "ROUNDDOWN"), Some(0.13));
+        assert_eq!(decimal_round(3.14, i32::MAX, "ROUNDUP"), Some(3.14));
+        assert_eq!(decimal_round(1.0, i32::MIN, "ROUNDUP"), None);
+        assert_eq!(decimal_round(1.0, i32::MIN, "ROUND"), Some(0.0));
+    }
+
     use super::*;
     use crate::xlsx::{Cell, FormulaKind, Sheet, Workbook};
     use std::collections::BTreeMap;
