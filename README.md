@@ -84,7 +84,7 @@ Example agent flow: `list_sheets` → `audit_workbook` (one JSON report, 149 tok
 - No general formula engine — **audit/diff/limited recalc only**. The full-engine niche is already occupied by [IronCalc](https://github.com/ironcalc/IronCalc) and [CellRune](https://github.com/cellrune/cellrune); xlaudit does not try to be a third one. About ~450 Excel functions report `unsupported` in recalc instead of returning a wrong number.
 - No full Excel compatibility and no full recalc — see [Honest limits](#honest-limits).
 - No writing/modifying workbooks (read-only by design), no charts, no pivot tables, no macros (`.xlsm` files are read, macros are never executed).
-- Batch audits across many workbooks, scheduled checks, Cloud API — planned **Pro** ($10–29/month, coming later).
+- Batch review across many workbooks is in **Pro** — see the [product page](https://creatorops-studio.com/products/xlaudit/) for current pricing and availability.
 
 ## Comparison
 
@@ -137,13 +137,18 @@ Not supported (reported `unsupported`): `VLOOKUP`, `XLOOKUP`, `INDEX`/`MATCH`, `
 - **External links are never opened.** Only the cached values stored inside the file are read. If the linked file changed since the last calculation, xlaudit cannot know — the audit says the value "cannot be verified offline" when no cached value exists.
 - **`.xlsb` and legacy `.xls` are not supported** — `.xlsx` / `.xlsm` / `.xltx` / `.xltm` only.
 
-## Pro (coming later)
+## Pro
 
-Batch audits, scheduled checks, a Cloud API, and template packs — $10–29/month, closed source under a Commercial License (see `docs/COMMERCIAL-LICENSE.md`). The free CLI stays MIT forever.
+**Free (MIT):** Audit a workbook, compare two versions cell by cell, and
+run limited recalculation locally. xlaudit does not modify workbooks or
+execute macros.
+
+**Pro:** See the [product page](https://creatorops-studio.com/products/xlaudit/)
+for current pricing and availability. The free CLI stays MIT forever.
 
 ## Anti-REA note
 
-The free core is open source, so there is nothing to hide in it. The defense is for the future Pro part: the release binary is stripped (`strip = true`, `lto = "fat"`, `codegen-units = 1`), no secret is ever embedded in the binary (checked by the `upload-security-audit` gate before every push), Pro will require an online license check, and Pro assets/templates stay server-side. No measure makes a binary invulnerable — the goal is to push the cost of reversing it above the value of cloning it. See `docs/ANTI-REA.md`.
+The free core is open source, so there is nothing to hide in it. The defense is for the Pro part: the release binary is stripped (`strip = true`, `lto = "fat"`, `codegen-units = 1`), no secret is ever embedded in the binary (checked by the `upload-security-audit` gate before every push), Pro requires an online license check, and Pro assets/templates stay server-side. No measure makes a binary invulnerable — the goal is to push the cost of reversing it above the value of cloning it. See `docs/ANTI-REA.md`.
 
 ## Contributing
 
