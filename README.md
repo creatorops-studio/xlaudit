@@ -9,6 +9,8 @@ xlaudit — Spreadsheet Detective for AI Agents: Audit any Excel workbook in one
 
 Made by [CreatorOps Studio](https://creatorops-studio.com) — free tools for AI agents. Product page: [creatorops-studio.com/products/xlaudit](https://creatorops-studio.com/products/xlaudit).
 
+[Try the Excel walkthrough (no install required)](https://creatorops-studio.com/guides/audit-ai-generated-excel-workbook-offline/)
+
 ## Quickstart (1 minute)
 
 ```sh
